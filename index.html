@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>🦾 Ragdoll Physics Demo</title>
+<style>
+  body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#222;color:#eee;}
+  canvas{display:block;background:#111;}
+  .ui{position:absolute;top:10px;left:10px;z-index:10;}
+  button{margin:2px;padding:6px 12px;font-size:14px;border:none;border-radius:4px;background:#4caf50;color:white;cursor:pointer;}
+  button:hover{background:#45a049;}
+  .info{margin-top:8px;font-size:12px;}
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
+<div class="ui">
+  <button id="knifeBtn">Throw Knife</button>
+  <button id="bombBtn">Drop Bomb</button>
+  <div class="info">Click to spawn the selected item.</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js"></script>
+<script>
+/* ---------- 1️⃣  Setup ---------- */
+const { Engine, Render, World, Bodies, Body, Constraint, Events, Composite, Vector } = Matter;
+
+const engine = Engine.create();
+const world = engine.world;
+world.gravity.y = 1.5; // stronger gravity for a “fall‑down” feel
+
+const canvas = document.getElementById('world');
+const render = Render.create({
+  canvas,
+  engine,
+  options: {
+    width: 800,
+    height: 600,
+    wireframes: false,
+    background: '#111',
+    showAngleIndicator: false
+  }
+});
+Render.run(render);
+Engine.run(engine);
+
+/* ---------- 2️⃣  Ground & Walls ---------- */
+const ground = Bodies.rectangle(400, 590, 810, 60, { isStatic: true, render:{fillStyle:'#555'}});
+const leftWall = Bodies.rectangle(0, 300, 60, 600, { isStatic: true});
+const rightWall = Bodies.rectangle(800, 300, 60, 600, { isStatic: true});
+World.add(world, [ground, leftWall, rightWall]);
+
+/* ---------- 3️⃣  Ragdoll Builder ---------- */
+function createRagdoll(x, y) {
+  const head = Bodies.circle(x, y, 20, { density:0.001, restitution:0.2, render:{fillStyle:'#ffcc66'}});
+  const torso = Bodies.rectangle(x, y+40, 30, 60, { density:0.001, render:{fillStyle:'#ff9966'}});
+  const leftArm = Bodies.rectangle(x-30, y+30, 10, 40, { density:0.001, render:{fillStyle:'#ff6666'}});
+  const rightArm = Bodies.rectangle(x+30, y+30, 10, 40, { density:0.001, render:{fillStyle:'#ff6666'}});
+  const leftLeg = Bodies.rectangle(x-15, y+110, 10, 50, { density:0.001, render:{fillStyle:'#6699ff'}});
+  const rightLeg = Bodies.rectangle(x+15, y+110, 10, 50, { density:0.001, render:{fillStyle:'#6699ff'}});
+
+ // Joints
+  const neck = Constraint.create({
+    bodyA: head, pointA: {x:0, y:0},
+    bodyB: torso, pointB:{x:0, y:-30},
+    stiffness:0.5, length:0
+  });
+  const leftShoulder = Constraint.create({
+    bodyA: torso, pointA:{x:-15, y:-20},
+    bodyB: leftArm, pointB:{x:0, y:-20},
+    stiffness:0.5, length:0
+  });
+  const rightShoulder = Constraint.create({
+    bodyA: torso, pointA:{x:15, y:-20},
+    bodyB: rightArm, pointB:{x:0, y:-20},
+    stiffness:0.5, length:0
+  });
+  const leftHip = Constraint.create({
+    bodyA: torso, pointA:{x:-10, y:30},
+    bodyB: leftLeg, pointB:{x:0, y:-25},
+    stiffness:0.5, length:0
+  });
+  const rightHip = Constraint.create({
+    bodyA: torso, pointA:{x:10, y:30},
+    bodyB: rightLeg, pointB:{x:0, y:-25},
+    stiffness:0.5, length:0
+  });
+
+  // Assemble the ragdoll
+  World.add(world, [head, torso, leftArm, rightArm, leftLeg, rightLeg,
+                    neck, leftShoulder, rightShoulder, leftHip, rightHip]);
+
+  // Return a reference to the whole ragdoll (optional)
+  return {head, torso, leftArm, rightArm, leftLeg, rightLeg};
+}
+
+/* ---------- 4️⃣  Item Spawners ---------- */
+function spawnKnife(x, y) {
+  const knife = Bodies.rectangle(x, y, 60, 5, {
+    density:0.005,
+    frictionAir:0.02,
+    restitution:0.1,
+    render:{fillStyle:'#333'}
+  });
+  Body.setVelocity(knife, {x:0, y:5});
+  World.add(world, knife);
+}
+
+function spawnBomb(x, y) {
+  const bomb = Bodies.circle(x, y, 12, {
+    density:0.005,
+    restitution:0.3,
+    render:{fillStyle:'#ff4444'}
+  });
+  Body.setVelocity(bomb, {x:0, y:5});
+  World.add(world, bomb);
+
+  // explode after 2 s
+  setTimeout(() => {
+    const explosionForce = 0.05;
+    const pos = bomb.position;
+    Composite.allBodies(world).forEach(body => {
+      if (body === bomb) return;
+      const d = Vector.sub(body.position, pos);
+      const dist = Vector.magnitude(d);
+      if (dist < 80) { // radius of effect
+        const force = Vector.mult(Vector.normalise(d), explosionForce * (80 - dist));
+        Body.applyForce(body, body.position, force);
+      }
+    });
+    Body.setPosition(bomb, {x:-100, y:-100}); // hide it
+  }, 2000);
+}
+
+/* ---------- 5️⃣  UI Interaction ---------- */
+let currentItem = 'knife'; // default
+
+document.getElementById('knifeBtn').addEventListener('click', () => {
+  currentItem = 'knife';
+  document.querySelector('.info').textContent = 'Click to throw a knife.';
+});
+document.getElementById('bombBtn').addEventListener('click', () => {
+  currentItem = 'bomb';
+  document.querySelector('.info').textContent = 'Click to drop a bomb.';
+});
+
+canvas.addEventListener('click', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  if (currentItem === 'knife') spawnKnife(x, y);
+  else spawnBomb(x, y);
+});
+
+/* ---------- 6️⃣  Demo start ---------- */
+// create a couple of ragdolls for fun
+createRagdoll(300, 100);
+createRagdoll(500, 100);
